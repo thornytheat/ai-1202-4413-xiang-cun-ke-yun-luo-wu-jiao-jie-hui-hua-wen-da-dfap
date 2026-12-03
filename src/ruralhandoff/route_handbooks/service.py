@@ -1,6 +1,6 @@
 from ..read_catalog import SnapshotReaders
 from ..storage import Problem, key, whole
-from .changes import consolidate, restore_heads, visible_entries
+from .changes import consolidate, impacted_districts, restore_heads, restore_scope, visible_entries
 
 
 class RouteHandbooksCatalog:
@@ -46,10 +46,33 @@ class RouteHandbooksCatalog:
         baseline = handbook_transaction.edition('catalog', generation=desired)
         if baseline.generation == 0:
             raise Problem('unknown_generation', str(desired), 404)
+        scoped_districts = restore_scope(handoff_citation_form)
+        effective = whole(handoff_citation_form.get('effective_at'), 'effective_at')
         latest = handbook_transaction.edition('catalog')
-        head = restore_heads(baseline.value, latest.value)
-        handbook_edition = handbook_transaction.append('catalog', handoff_citation_form.get('expected_generation'), handoff_citation_form.get('effective_at'), head)
-        return {'restored_from': desired, 'edition': handbook_edition.marker}
+        expected = whole(handoff_citation_form.get('expected_generation'), 'expected_generation')
+        # A recorded event with the same target, scope and effective time is a
+        # safe retry of this operation; return it instead of appending again.
+        for record in handbook_transaction.restore_history(limit=20):
+            if (record['target_generation'] == desired and record['effective_at'] == effective
+                    and (record['districts'] if record['scoped'] else None) == scoped_districts):
+                return self._restore_reply(desired, scoped_districts, record['impacted'],
+                                           handbook_transaction.edition('catalog', generation=record['head_generation']),
+                                           handbook_transaction.edition('catalog', generation=record['restored_generation']),
+                                           record['event_id'])
+        head, impacted = restore_heads(baseline.value, latest.value, scoped_districts)
+        handbook_edition = handbook_transaction.append('catalog', expected, effective, head)
+        event_id = handbook_transaction.save_restore(desired, latest.generation, handbook_edition.generation,
+                                                     effective, scoped_districts, impacted)
+        return self._restore_reply(desired, scoped_districts, impacted, latest, handbook_edition, event_id)
+
+    @staticmethod
+    def _restore_reply(desired, scoped_districts, impacted, before_edition, after_edition, event_id):
+        return {'restored_from': desired, 'edition': after_edition.marker,
+                'before': before_edition.marker, 'after': after_edition.marker,
+                'districts': tuple(scoped_districts) if scoped_districts is not None else (),
+                'scoped': scoped_districts is not None,
+                'impacted_districts': impacted_districts(impacted), 'impacted': impacted,
+                'restore_event': event_id}
 
     def at(self, handbook_transaction, at):
         handbook_version = handbook_transaction.edition('catalog', at=at)

@@ -26,6 +26,9 @@ def parser():
     serve.add_argument('--seed', action='store_true')
     commands.add_parser('seed', help='load the local business register into an empty database')
     commands.add_parser('versions', help='show scheduled and active editions')
+    restores = commands.add_parser('restores', help='list catalog rollback events with impacted districts')
+    restores.add_argument('--at', type=int)
+    restores.add_argument('--limit', type=int, default=100)
     inquiry = commands.add_parser('handoff', help='evaluate a handoff request')
     inquiry.add_argument('text', nargs='?')
     inquiry.add_argument('--input', type=Path, help='request JSON file containing filters and an optional as-of epoch')
@@ -72,6 +75,8 @@ def command(args):
         return {'seeded': stage_initial(desk, load_scenario()), 'editions': desk.editions()}
     if args.command == 'versions':
         return desk.editions()
+    if args.command == 'restores':
+        return desk.restores(args.at, args.limit)
     if args.command == 'receipt':
         return desk.receipt(args.actor, args.request_id)
     if args.command == 'feedback':

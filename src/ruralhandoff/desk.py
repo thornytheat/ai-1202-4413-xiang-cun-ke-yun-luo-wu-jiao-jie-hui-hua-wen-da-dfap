@@ -48,6 +48,10 @@ class HandoffDesk:
             return {clause_name: {'active': handbook_transaction.edition(clause_name, at=now).marker, 'head': handbook_transaction.edition(clause_name).marker}
                     for clause_name in self.streams}
 
+    def restores(self, at=None, limit=100):
+        with self.ledger.transaction() as handbook_transaction:
+            return {'restores': handbook_transaction.restore_history(at, whole(limit, 'limit', 1, 200))}
+
     def _live(self, handbook_transaction, now):
         live = {clause_name: handbook_transaction.edition(clause_name, at=now).marker for clause_name in self.streams}
         return live | {'settings': fingerprint(self.settings)}
@@ -131,7 +135,7 @@ class HandoffDesk:
         return picked
 
     def receipt(self, duty_agent, request_id):
-        with self.ledger.transaction() as handbook_transaction:
+        with self.ledger.transaction(writing=True) as handbook_transaction:
             now = self.clock()
             lost_property_result = self.receipts.retrieve(handbook_transaction, duty_agent, key(request_id, 'request_id'), self._live(handbook_transaction, now))
             return self.receipts.recheck(handbook_transaction, lost_property_result, duty_agent, now, self.catalog, self.policies)

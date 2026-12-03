@@ -149,4 +149,5 @@ class TestBoundEvidence(unittest.TestCase):
                                             'text':'那个', 'at':self.now}
         with self.assertRaises(Problem) as removed:
             self.app.search(next_turn,'staff')
-        self.assertEqual(removed.exception.code,'edition_changed')
+        # With no live grants the staff-only cited clause fails current clearance.
+        self.assertEqual(removed.exception.code,'eligibility_changed')

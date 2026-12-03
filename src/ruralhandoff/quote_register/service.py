@@ -38,14 +38,44 @@ class QuoteRegisterReceipts:
         if not saved:
             return lost_property_result
         generation = lost_property_result['binding']['query_editions']['catalog']['generation']
-        published, current_entries = handbook.at(handbook_transaction, now)
-        if generation != published['generation'] and not self.settings['citations']:
+        published = handbook_transaction.edition('catalog', at=now)
+        if generation == published.generation or self.settings['citations']:
+            current_entries = handbook.at(handbook_transaction, now)[1]
+        else:
             current_entries = handbook.at(handbook_transaction, lost_property_result['as_of'])[1]
-        targets = tuple(clause for clause in current_entries if clause.clause_ref in saved)
-        clause_rating_permitted = property_return_constraints.covers(handbook_transaction, duty_agent, targets, now)
-        if saved != clause_rating_permitted:
+        # Adjudicate each old citation against the current catalog and the
+        # current clearance: suspended or out-of-authority clauses can never be
+        # resurrected by an old receipt, but surviving terms stay actionable.
+        current_by_ref = {clause.clause_ref: clause for clause in current_entries}
+        targets = tuple(current_by_ref[clause_ref] for clause_ref in saved if clause_ref in current_by_ref)
+        permitted = property_return_constraints.covers(handbook_transaction, duty_agent, targets, now)
+        changed = sorted(saved - set(current_by_ref))
+        if changed:
+            raise Problem('citation_changed', 'citations no longer in the catalog: ' + ', '.join(changed), 409)
+        if saved != permitted:
             raise Problem('eligibility_changed', 'cited or selected entries are no longer available', 409)
+        if generation != published.generation:
+            # The catalog moved (rollback or concurrent issue), but every cited
+            # clause kept its exact content and current clearance: surface the
+            # relevant restore lineage so the duty desk knows what changed.
+            lost_property_result['restore_notice'] = self.restore_notice(handbook_transaction, saved, now)
+        elif 'restore_notice' in lost_property_result:
+            # A later edition caught up with the receipt; the advisory is stale.
+            lost_property_result.pop('restore_notice')
+        if handbook_transaction.sql.in_transaction:
+            handbook_transaction.update_receipt(duty_agent, lost_property_result['request_id'], lost_property_result)
         return lost_property_result
+
+    def restore_notice(self, handbook_transaction, identifiers, now):
+        records = handbook_transaction.restores_touching(identifiers, now)
+        return {'catalog_generation': handbook_transaction.edition('catalog', at=now).generation,
+                'events': [{'event_id': record['event_id'], 'target_generation': record['target_generation'],
+                            'head_generation': record['head_generation'], 'restored_generation': record['restored_generation'],
+                            'scoped': record['scoped'], 'districts': list(record['districts']),
+                            'effective_at': record['effective_at'],
+                            'impacted': [change for change in record['impacted']
+                                         if change['identifier'] in identifiers]}
+                           for record in records]}
 
     def history(self, handbook_transaction, duty_agent, subject, at):
         return occurrences(handbook_transaction, duty_agent, subject, at, self.settings['event_horizon'], self.settings['actions'],

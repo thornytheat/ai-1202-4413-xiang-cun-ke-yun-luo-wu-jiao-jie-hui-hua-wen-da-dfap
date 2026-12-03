@@ -25,7 +25,7 @@ python3 -m ruralhandoff versions
 python3 -m ruralhandoff serve --seed
 ```
 
-`--input` 可以读取由 `working_register.json` 的 `query` 对象另存的请求。`load` 接收登记、签发、恢复、词典、限制和观测 JSON。
+`--input` 可以读取由 `working_register.json` 的 `query` 对象另存的请求。`load` 接收登记、签发、恢复、词典、限制和观测 JSON。`restore` 文档可带 `districts` 做区片范围回滚，`restores` 查询恢复事件及波及区片、前后版本。旧回执回读按条复校：正文未变且现时仍授权的引文继续可用，停用或越权条款不会随回执复活。
 
 ## Compose
 

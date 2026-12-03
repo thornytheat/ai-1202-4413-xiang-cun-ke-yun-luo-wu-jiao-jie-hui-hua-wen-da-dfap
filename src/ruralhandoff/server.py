@@ -40,7 +40,7 @@ class Service(ThreadingHTTPServer):
 
     def routes(self):
         base = ['GET /healthz', 'GET /routes', f'POST {ROOT_ROUTE}', f'GET {ROOT_ROUTE}/receipt?request_id=…',
-                f'POST {ROOT_ROUTE}/feedback', 'GET /api/admin/editions']
+                f'POST {ROOT_ROUTE}/feedback', 'GET /api/admin/editions', 'GET /api/admin/restores']
         return base + [f'POST /api/admin/{name}' for name in self.desk.commands]
 
 
@@ -96,6 +96,13 @@ class JSONHandler(BaseHTTPRequestHandler):
             action = path[len('/api/admin/'):]
             if action == 'editions' and self.command == 'GET':
                 return desk.editions()
+            if action == 'restores' and self.command == 'GET':
+                query = parse_qs(endpoint.query,max_num_fields=8,keep_blank_values=True)
+                at = query.get('at',())
+                limit = query.get('limit',(100,))
+                if len(at) > 1 or len(limit) > 1:
+                    raise Problem('invalid_query','repeatable query parameters are not allowed',400)
+                return desk.restores(int(at[0]) if at else None,int(limit[0]))
             if action in desk.commands and self.command == 'POST':
                 return desk.manage(action,self.payload())
         if path.removeprefix(ROOT_ROUTE) != path:

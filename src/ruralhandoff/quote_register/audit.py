@@ -25,9 +25,11 @@ def assemble(passenger_case, passenger_case_terms, clause_hits, property_return_
 def verified(lost_property_result, versions):
     handoff_citation_form = lost_property_result['binding']
     holder = QuoteRegisterBinding(handoff_citation_form['query_editions'], handoff_citation_form['live_editions'], handoff_citation_form['retrieval_key'])
-    outdated = holder.outdated(versions)
-    if outdated:
-        raise Problem('edition_changed', ', '.join(outdated), 409)
+    # Edition drift is never a hard failure here: the recheck step adjudicates
+    # every cited clause against the catalog content and current clearance, so
+    # a district rollback (or a refreshed lexicon/observation stream) does not
+    # force the duty desk to reissue receipts mid-shift.
+    holder.outdated(versions)
     return lost_property_result
 
 

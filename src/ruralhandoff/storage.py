@@ -85,6 +85,13 @@ CREATE TABLE IF NOT EXISTS actions (
     PRIMARY KEY(principal, action_id)
 );
 CREATE INDEX IF NOT EXISTS actions_item ON actions(item_id, kind, happened);
+CREATE TABLE IF NOT EXISTS restore_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_generation INTEGER NOT NULL, head_generation INTEGER NOT NULL,
+    restored_generation INTEGER NOT NULL, effective_at INTEGER NOT NULL,
+    districts TEXT NOT NULL, impacted TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS restore_seek ON restore_events(effective_at, event_id);
 '''
 
 
@@ -181,6 +188,10 @@ class HandoffJournal:
         ordered = (duty_agent_principal,request_id,digest,encoded(lost_property_result))
         self.sql.execute('INSERT INTO receipts('+','.join(columns)+') VALUES (?,?,?,?)',ordered)
 
+    def update_receipt(self, duty_agent_principal, request_id, lost_property_result):
+        self.sql.execute('UPDATE receipts SET result=? WHERE principal=? AND request_id=?',
+                         (encoded(lost_property_result), duty_agent_principal, request_id))
+
 
     def action(self, duty_agent_principal, action_id):
         handbook_rows = self.sql.execute('SELECT * FROM actions WHERE action_id=:action AND principal=:principal',
@@ -193,3 +204,40 @@ class HandoffJournal:
     def save_action(self, duty_agent_principal, action_id, request_id, item_id, kind, happened, extra):
         saved = (duty_agent_principal,action_id,request_id,item_id,kind,happened,encoded(extra))
         self.sql.execute('INSERT INTO actions SELECT ?,?,?,?,?,?,?',saved)
+
+    def save_restore(self, target_generation, head_generation, restored_generation, effective_at, districts, impacted):
+        cursor = self.sql.execute('''INSERT INTO restore_events(target_generation, head_generation, restored_generation,
+                                      effective_at, districts, impacted) VALUES (?,?,?,?,?,?)''',
+                                  (target_generation, head_generation, restored_generation, effective_at,
+                                   encoded(list(districts) if districts is not None else []), encoded(impacted)))
+        return cursor.lastrowid
+
+    def restore_record(self, event_id):
+        row = self.sql.execute('SELECT * FROM restore_events WHERE event_id=?', (event_id,)).fetchone()
+        if row is None:
+            return None
+        return self._restore_row(row)
+
+    def restore_history(self, at=None, limit=100):
+        if at is None:
+            rows = self.sql.execute('SELECT * FROM restore_events ORDER BY event_id DESC LIMIT ?', (limit,)).fetchall()
+        else:
+            rows = self.sql.execute('SELECT * FROM restore_events WHERE effective_at<=? ORDER BY event_id DESC LIMIT ?',
+                                    (at, limit)).fetchall()
+        return [self._restore_row(row) for row in rows]
+
+    def restores_touching(self, identifiers, at=None):
+        if not identifiers:
+            return ()
+        wanted = set(identifiers)
+        return tuple(record for record in self.restore_history(at, 10_000)
+                     if any(change['identifier'] in wanted for change in record['impacted']))
+
+    @staticmethod
+    def _restore_row(row):
+        districts = json.loads(row['districts'])
+        return {'event_id': row['event_id'], 'target_generation': row['target_generation'],
+                'head_generation': row['head_generation'], 'restored_generation': row['restored_generation'],
+                'effective_at': row['effective_at'],
+                'districts': tuple(districts), 'scoped': bool(districts),
+                'impacted': json.loads(row['impacted'])}

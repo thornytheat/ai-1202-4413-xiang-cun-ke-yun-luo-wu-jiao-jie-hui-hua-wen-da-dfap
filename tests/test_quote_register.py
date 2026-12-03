@@ -36,7 +36,9 @@ class TestReceipt(unittest.TestCase):
         self.now = load_scenario(True)['query']['at']
         with self.assertRaises(Problem) as error:
             self.request()
-        self.assertEqual(error.exception.code, 'edition_changed')
+        # The dirty feed suspends handoff-north, so the per-clause recheck
+        # rejects the old receipt instead of failing on a stream generation.
+        self.assertEqual(error.exception.code, 'eligibility_changed')
 
     def test_receipt_is_durable_and_subject_scoped(self):
         old = self.request()
